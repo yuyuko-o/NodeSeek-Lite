@@ -7,8 +7,6 @@
 // @license      MIT
 // @homepageURL  https://github.com/yuyuko-o/NodeSeek-Lite
 // @supportURL   https://github.com/yuyuko-o/NodeSeek-Lite/issues
-// @downloadURL  https://raw.githubusercontent.com/yuyuko-o/NodeSeek-Lite/main/nodeseek-lite.user.js
-// @updateURL    https://raw.githubusercontent.com/yuyuko-o/NodeSeek-Lite/main/nodeseek-lite.user.js
 // @match        https://www.nodeseek.com/*
 // @match        https://nodeseek.com/*
 // @run-at       document-start

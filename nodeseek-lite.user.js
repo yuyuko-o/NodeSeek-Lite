@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NodeSeek Lite（轻量高性能版）
 // @namespace    https://github.com/yuyuko-o/NodeSeek-Lite
-// @version      1.0.11
+// @version      1.0.12
 // @description  专为老旧设备打造的轻量级 NodeSeek 增强脚本：深浅主题、阅读字号、去侧栏广告、隐藏签名、轻量楼中楼、自动翻页、折叠长回复、外链直达与去 AFF、自动签到、用户等级与标签、侧栏热榜、私信增强。
 // @author       yuyuko-o
 // @license      MIT
@@ -24,7 +24,7 @@
 
   if (window !== window.top) return;
 
-  const VERSION = '1.0.11';
+  const VERSION = '1.0.12';
   const CFG_KEY = 'nsl_config_v1';
   const TAGS_KEY = 'nsl_user_tags_v1';
   const LEVELS_KEY = 'nsl_user_levels_v1';

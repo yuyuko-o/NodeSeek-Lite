@@ -1,6 +1,6 @@
 # NodeSeek Lite
 
-> ⚡ **Vibe Coding 产物** — 本项目由 [@yuyuko-o](https://github.com/yuyuko-o) 全程通过 **Vibe Coding**（AI 协作编程 + 真实网页实测调优）开发与迭代。不追求花哨架构，主打需求直出、极致轻量、用着顺手；如有 Bug 或改进建议，欢迎随时提 Issue 或 PR。
+> ⚡ **Vibe Coding 产物** — 本项目由 [@yuyuko-o](https://github.com/yuyuko-o) 全程通过 **Vibe Coding**（AI 协作编程 + 真实网页实测调优）开发与迭代。
 
 专为 **NodeSeek** 打造的轻量级单文件油猴增强脚本（支持 Tampermonkey / Violentmonkey），零外部框架依赖，针对老旧设备与低配机器做了专门的性能克制，保证高刷顺滑滚动。
 

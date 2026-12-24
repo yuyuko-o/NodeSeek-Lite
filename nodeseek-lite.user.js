@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NodeSeek Lite（轻量高性能版）
 // @namespace    https://github.com/yuyuko-o/NodeSeek-Lite
-// @version      1.0.12
+// @version      1.0.13
 // @description  专为老旧设备打造的轻量级 NodeSeek 增强脚本：深浅主题、阅读字号、去侧栏广告、隐藏签名、轻量楼中楼、自动翻页、折叠长回复、外链直达与去 AFF、自动签到、用户等级与标签、侧栏热榜、私信增强。
 // @author       yuyuko-o
 // @license      MIT
@@ -24,7 +24,7 @@
 
   if (window !== window.top) return;
 
-  const VERSION = '1.0.12';
+  const VERSION = '1.0.13';
   const CFG_KEY = 'nsl_config_v1';
   const TAGS_KEY = 'nsl_user_tags_v1';
   const LEVELS_KEY = 'nsl_user_levels_v1';
@@ -339,6 +339,11 @@ html[data-nsl-theme] .md-editor .mde-toolbar{padding:4px 16px!important;height:a
 html[data-nsl-theme] .md-editor .mde-toolbar .toolbar-item{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;margin:0;border-radius:4px;color:var(--nsl-secondary)!important}
 html[data-nsl-theme] .md-editor .mde-toolbar .toolbar-item:hover{background:var(--nsl-soft)!important;color:var(--nsl-text)!important}
 html[data-nsl-theme] .md-editor .mde-toolbar .sep{border-color:var(--nsl-line)!important}
+html[data-nsl-theme] .md-editor .nsl-nodeimage-btn{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 8px;margin-left:2px;border-radius:4px;font-size:12px;line-height:1;font-weight:500;color:var(--nsl-secondary)!important;text-decoration:none!important;white-space:nowrap;cursor:pointer;transition:background .15s,color .15s}
+html[data-nsl-theme] .md-editor .nsl-nodeimage-btn:hover{background:var(--nsl-soft)!important;color:var(--nsl-text)!important}
+html[data-nsl-theme] .md-editor .nsl-nodeimage-btn svg{width:14px;height:14px;flex-shrink:0}
+html[data-nsl-theme] .md-editor .topic-select .nsl-nodeimage-btn{margin-left:0;margin-right:auto}
+html[data-nsl-theme] li.content-item.nsl-hash-target{box-shadow:inset 3px 0 0 var(--nsl-accent, #2563eb);background:color-mix(in srgb,var(--nsl-soft) 72%,var(--nsl-surface))!important;transition:background .4s ease,box-shadow .4s ease}
 html[data-nsl-theme] .md-editor .content-area{padding:6px 20px 8px!important;background:var(--nsl-surface)!important;border:0!important;box-sizing:border-box;min-width:0}
 html[data-nsl-theme] .md-editor .CodeMirror{height:100%;border:1px solid var(--nsl-ed-border)!important;border-radius:8px!important;background:var(--nsl-surface)!important;color:var(--nsl-text)!important;box-sizing:border-box;font:14px/1.7 var(--nsl-font-sans)!important;outline:0;box-shadow:none!important}
 html[data-nsl-theme] .md-editor .CodeMirror-lines{padding:14px 0}
@@ -678,6 +683,47 @@ dialog.nsl-dialog::backdrop{background:rgba(0,0,0,.45)}
   let nestApplying = false;
   let nestDebounce = 0;
   let crossPageRunId = 0;
+  let hashScrollUserInterrupted = false;
+  let hashScrollListenersBound = false;
+  let hashHighlightTimer = 0;
+
+  function resetHashScrollState() {
+    hashScrollUserInterrupted = false;
+    if (hashScrollListenersBound) return;
+    hashScrollListenersBound = true;
+    const mark = () => { hashScrollUserInterrupted = true; };
+    window.addEventListener('wheel', mark, { passive: true });
+    window.addEventListener('touchstart', mark, { passive: true });
+    window.addEventListener('keydown', (e) => {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) mark();
+    }, { passive: true });
+  }
+
+  function scrollToHashTarget() {
+    if (hashScrollUserInterrupted) return;
+    const m = location.hash.match(/^#(\d+)$/);
+    if (!m) return;
+    const target = document.getElementById(m[1]);
+    if (!target || !target.matches('li.content-item')) return;
+    requestAnimationFrame(() => {
+      if (hashScrollUserInterrupted || !target.isConnected) return;
+      target.scrollIntoView({ behavior: 'instant', block: 'center' });
+      target.classList.add('nsl-hash-target');
+      clearTimeout(hashHighlightTimer);
+      hashHighlightTimer = setTimeout(() => target.classList.remove('nsl-hash-target'), 2200);
+    });
+  }
+
+  function getEffectiveRootFloor(root) {
+    if (root.dataset.nslParentContext !== '1') return getFloorNum(root);
+    let minNative = Infinity;
+    for (const child of root.querySelectorAll('li.content-item')) {
+      if (child.dataset.nslParentContext === '1' || child.dataset.nslCrossPage === '1') continue;
+      const cf = getFloorNum(child);
+      if (cf > 0 && cf < minNative) minNative = cf;
+    }
+    return minNative < Infinity ? minNative : getFloorNum(root);
+  }
 
   function applyNestedComments() {
     const ul = document.querySelector('ul.comments');
@@ -725,9 +771,25 @@ dialog.nsl-dialog::backdrop{background:rgba(0,0,0,.45)}
         const author = getAuthorName(li).toLowerCase();
         if (author && f > 0) authorLastFloor.set(author, f);
       }
+
+      // 非全帖合并态下（例如通知跳转至第 N 页仅补全父楼层），按本页原生楼层顺序排列顶层根楼层，避免跨页借用父楼层打乱当前页顺序
+      if (document.documentElement.dataset.nslMerged !== '1') {
+        const topRoots = [...ul.children].filter((el) => el.matches('li.content-item'));
+        if (topRoots.some((el) => el.dataset.nslParentContext === '1')) {
+          topRoots.sort((a, b) => {
+            const diff = getEffectiveRootFloor(a) - getEffectiveRootFloor(b);
+            return diff !== 0 ? diff : getFloorNum(a) - getFloorNum(b);
+          });
+          const rootFrag = document.createDocumentFragment();
+          for (const root of topRoots) rootFrag.appendChild(root);
+          ul.appendChild(rootFrag);
+        }
+      }
     } finally {
       nestApplying = false;
     }
+
+    scrollToHashTarget();
 
     // 监听后续动态插入的评论（如刚发完回复或分页追加），零轮询
     if (!commentsObserver) {
@@ -941,6 +1003,7 @@ dialog.nsl-dialog::backdrop{background:rgba(0,0,0,.45)}
 
       const seenFloors = new Set();
       for (const li of curUl.querySelectorAll('li.content-item')) {
+        delete li.dataset.nslParentContext;
         const f = getFloorNum(li);
         if (f > 0) seenFloors.add(f);
       }
@@ -1066,7 +1129,9 @@ dialog.nsl-dialog::backdrop{background:rgba(0,0,0,.45)}
           for (const raw of items) {
             const f = getFloorNum(raw);
             if (!f || seenFloors.has(f) || !neededFloors.has(f)) continue;
-            toPrepend.push(importCrossNode(raw, postId, p, f));
+            const node = importCrossNode(raw, postId, p, f);
+            node.dataset.nslParentContext = '1';
+            toPrepend.push(node);
             seenFloors.add(f);
           }
         } catch {}
@@ -1238,7 +1303,48 @@ dialog.nsl-dialog::backdrop{background:rgba(0,0,0,.45)}
     pagerObserver.observe(bar);
   }
 
-  /* ===================== 4.5 悬浮回复框 & 回复自动聚焦/跳转 ===================== */
+  /* ===================== 4.5 悬浮回复框 & 回复自动聚焦/跳转 & NodeImage 图床快捷入口 ===================== */
+  const NODEIMAGE_URL = 'https://www.nodeimage.com';
+  let editorBtnTimer = 0;
+
+  function ensureEditorNodeImageBtn(retry = 0) {
+    const editors = document.querySelectorAll('.md-editor');
+    if (!editors.length) {
+      if (retry < 4) {
+        clearTimeout(editorBtnTimer);
+        editorBtnTimer = setTimeout(() => ensureEditorNodeImageBtn(retry + 1), 300);
+      }
+      return;
+    }
+    for (const ed of editors) {
+      if (ed.querySelector('.nsl-nodeimage-btn')) continue;
+      const toolbar = ed.querySelector('.mde-toolbar');
+      const topicSelect = !toolbar ? ed.querySelector('.topic-select') : null;
+      if (!toolbar && !topicSelect) continue;
+
+      const link = document.createElement('a');
+      link.className = 'nsl-nodeimage-btn';
+      link.href = NODEIMAGE_URL;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.title = '在新标签页打开 NodeImage 图床';
+      link.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>' +
+        '<circle cx="8.5" cy="8.5" r="1.5"></circle>' +
+        '<polyline points="21 15 16 10 5 21"></polyline>' +
+        '</svg><span>图床</span>';
+
+      if (toolbar) {
+        const picBtn = toolbar.querySelector('.i-icon-pic, [title="图片"]');
+        if (picBtn) picBtn.after(link);
+        else toolbar.appendChild(link);
+      } else if (topicSelect) {
+        topicSelect.prepend(link);
+      }
+    }
+  }
+
   const replyDockCtrl = (() => {
     const desktopMq = window.matchMedia?.('(min-width:901px) and (min-height:650px)');
     let bound = false;
@@ -2092,6 +2198,7 @@ dialog.nsl-dialog::backdrop{background:rgba(0,0,0,.45)}
   function refreshAll() {
     applyRootAttrs();
     highlightLeftCategory();
+    resetHashScrollState();
     const kind = pageKind();
     processLinks(document);
     if (kind === 'post') {
@@ -2103,6 +2210,7 @@ dialog.nsl-dialog::backdrop{background:rgba(0,0,0,.45)}
     } else {
       cleanupPostModules();
     }
+    ensureEditorNodeImageBtn();
     decorateUsers(document);
     loadHotRanking();
   }
